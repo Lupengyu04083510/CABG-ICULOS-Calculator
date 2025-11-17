@@ -1,0 +1,38 @@
+{
+  "model_name": "CatBoost",
+  "onnx_file": "best_model_catboost.onnx",
+  "feature_count": 8,
+  "features": [
+    "congestive_heart_failure",
+    "fluid_input",
+    "vasopressor_use",
+    "sofa_score",
+    "sapsii_score",
+    "gcs_score",
+    "first_careunit",
+    "atrial_fibrillation"
+  ],
+  "scaler_params": {
+    "mean": [
+      0.2576915135246748,
+      842.9828754370543,
+      0.23394590130084658,
+      5.128019822424117,
+      38.2075160024778,
+      13.355977699772868,
+      1.03654759446624,
+      0.41833574230848647
+    ],
+    "std": [
+      0.4373632327734433,
+      1312.8887880300888,
+      0.4233381822672993,
+      2.7259214745894886,
+      11.672349498179985,
+      3.623240833428102,
+      0.2758543411782144,
+      0.4932858694668783
+    ]
+  },
+  "export_time": "2025-11-17 19:38:12"
+}

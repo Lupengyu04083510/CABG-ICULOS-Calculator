@@ -1,0 +1,717 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CABG ICU住院时长预测计算器- CatBoost</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Microsoft YaHei', Arial, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 20px;
+        }
+
+        .calculator-container {
+            background: rgba(255, 255, 255, 0.95);
+            border-radius: 20px;
+            box-shadow: 0 20px 40px rgba(0, 0, 0, 0.1);
+            max-width: 1400px;
+            width: 100%;
+            display: grid;
+            grid-template-columns: 2fr 1fr;
+            gap: 30px;
+            padding: 30px;
+            backdrop-filter: blur(10px);
+        }
+
+        .header {
+            grid-column: 1 / -1;
+            text-align: center;
+            margin-bottom: 20px;
+        }
+
+        .header h1 {
+            color: #333;
+            font-size: 2.5em;
+            margin-bottom: 10px;
+            font-weight: 300;
+        }
+
+        .header .subtitle {
+            color: #666;
+            font-size: 1.1em;
+            margin-bottom: 20px;
+        }
+
+        .model-info {
+            background: linear-gradient(135deg, #4CAF50, #45a049);
+            color: white;
+            padding: 15px;
+            border-radius: 10px;
+            display: flex;
+            justify-content: space-around;
+            text-align: center;
+        }
+
+        .model-info div {
+            flex: 1;
+        }
+
+        .model-info .label {
+            font-size: 0.9em;
+            opacity: 0.9;
+        }
+
+        .model-info .value {
+            font-size: 1.2em;
+            font-weight: bold;
+            margin-top: 5px;
+        }
+
+        .input-section {
+            display: grid;
+            gap: 15px;
+            max-height: 80vh;
+            overflow-y: auto;
+            padding-right: 10px;
+        }
+
+        .input-group {
+            background: #f8f9fa;
+            padding: 15px;
+            border-radius: 12px;
+            border: 1px solid #e9ecef;
+            transition: all 0.3s ease;
+        }
+
+        .input-group:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 5px 15px rgba(0, 0, 0, 0.1);
+        }
+
+        .input-label {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 10px;
+        }
+
+        .input-label .name {
+            font-weight: 600;
+            color: #333;
+            font-size: 1em;
+        }
+
+        .input-label .type-badge {
+            background: #007bff;
+            color: white;
+            font-size: 0.7em;
+            padding: 2px 6px;
+            border-radius: 10px;
+        }
+
+        .input-label .range-info {
+            color: #666;
+            font-size: 0.8em;
+        }
+
+        .slider-container {
+            position: relative;
+            margin: 10px 0;
+        }
+
+        .slider {
+            width: 100%;
+            height: 6px;
+            border-radius: 3px;
+            background: #ddd;
+            outline: none;
+            -webkit-appearance: none;
+            transition: all 0.3s ease;
+        }
+
+        .slider::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 18px;
+            height: 18px;
+            border-radius: 50%;
+            background: linear-gradient(135deg, #667eea, #764ba2);
+            cursor: pointer;
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
+        }
+
+        .slider::-moz-range-thumb {
+            width: 18px;
+            height: 18px;
+            border-radius: 50%;
+            background: linear-gradient(135deg, #667eea, #764ba2);
+            cursor: pointer;
+            border: none;
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
+        }
+
+        .value-display {
+            text-align: center;
+            font-size: 1em;
+            font-weight: bold;
+            color: #333;
+            margin-top: 8px;
+            padding: 6px;
+            background: #fff;
+            border-radius: 6px;
+            border: 1px solid #e9ecef;
+        }
+
+        /* ========== B+方案：临床警告样式 ========== */
+        .clinical-warning {
+            margin-top: 8px;
+            padding: 8px 12px;
+            border-radius: 6px;
+            font-size: 0.85em;
+            font-weight: 600;
+            text-align: center;
+            display: none;  /* 默认隐藏 */
+            animation: fadeIn 0.3s ease-in;
+        }
+
+        .clinical-warning.warning {
+            background: #fff3cd;
+            color: #856404;
+            border: 1px solid #ffeaa7;
+            display: block;
+        }
+
+        .clinical-warning.danger {
+            background: #f8d7da;
+            color: #721c24;
+            border: 1px solid #f5c6cb;
+            display: block;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(-5px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        /* ========== 警告样式结束 ========== */
+
+        .result-section {
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+        }
+
+        .risk-display {
+            background: linear-gradient(135deg, #ff6b6b, #ee5a52);
+            color: white;
+            padding: 30px;
+            border-radius: 15px;
+            text-align: center;
+            box-shadow: 0 10px 20px rgba(255, 107, 107, 0.3);
+        }
+
+        .risk-percentage {
+            font-size: 3.5em;
+            font-weight: bold;
+            margin-bottom: 10px;
+            text-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
+        }
+
+        .risk-label {
+            font-size: 1.3em;
+            opacity: 0.9;
+        }
+
+        .risk-interpretation {
+            background: #fff;
+            padding: 20px;
+            border-radius: 12px;
+            border-left: 4px solid #667eea;
+        }
+
+        .risk-interpretation h3 {
+            color: #333;
+            margin-bottom: 15px;
+            font-size: 1.2em;
+        }
+
+        .risk-level {
+            padding: 10px 15px;
+            border-radius: 8px;
+            font-weight: bold;
+            text-align: center;
+            margin-bottom: 15px;
+        }
+
+        .risk-low { background: #d4edda; color: #155724; }
+        .risk-medium { background: #fff3cd; color: #856404; }
+        .risk-high { background: #f8d7da; color: #721c24; }
+
+        .advice {
+            background: #e7f3ff;
+            padding: 15px;
+            border-radius: 8px;
+            border-left: 4px solid #007bff;
+        }
+
+        .advice h4 {
+            color: #004085;
+            margin-bottom: 10px;
+        }
+
+        .advice p {
+            color: #666;
+            line-height: 1.6;
+            margin: 0;
+        }
+
+        .footer {
+            grid-column: 1 / -1;
+            text-align: center;
+            padding-top: 20px;
+            border-top: 1px solid #e9ecef;
+            color: #666;
+            font-size: 0.9em;
+        }
+
+        @media (max-width: 768px) {
+            .calculator-container {
+                grid-template-columns: 1fr;
+                gap: 20px;
+                padding: 20px;
+            }
+
+            .header h1 {
+                font-size: 2em;
+            }
+
+            .risk-percentage {
+                font-size: 2.5em;
+            }
+        }
+    </style>
+    <!-- ONNX Runtime Web for offline inference -->
+    <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.17.0/dist/ort.min.js"></script>
+</head>
+<body>
+    <div class="calculator-container">
+        <div class="header">
+            <h1>🏥 CABG ICU住院时长预测计算器（离线版）</h1>
+            <p class="subtitle">基于CatBoost机器学习模型 | 8个临床特征</p>
+            <div class="model-info">
+                <div>
+                    <div class="label">模型</div>
+                    <div class="value">CatBoost</div>
+                </div>
+                <div>
+                    <div class="label">AUC</div>
+                    <div class="value">0.751</div>
+                </div>
+                <div>
+                    <div class="label">F1 Score</div>
+                    <div class="value">0.502</div>
+                </div>
+                <div>
+                    <div class="label">Recall</div>
+                    <div class="value">0.398</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="input-section">
+            <h2 style="color: #333; margin-bottom: 20px; font-size: 1.3em;">📋 输入患者临床参数</h2>
+
+
+            <div class="input-group">
+                <div class="input-label">
+                    <span class="name">Congestive Heart Failure</span>
+                    <span class="type-badge">二元</span>
+                </div>
+                <div class="slider-container">
+                    <input type="range" class="slider" id="congestive_heart_failure"
+                           min="0" max="1"
+                           value="0" step="1"
+                           oninput="updateValue('congestive_heart_failure', this.value); calculateRisk();">
+                </div>
+                <div class="value-display" id="congestive_heart_failure_value">否 (0)</div>
+            </div>
+
+            <div class="input-group">
+                <div class="input-label">
+                    <span class="name">Fluid Input</span>
+                    <span class="type-badge">连续</span>
+                </div>
+                <div class="slider-container">
+                    <input type="range" class="slider" id="fluid_input"
+                           min="3.349709585000028" max="5000.0"
+                           value="842.98" step="4.996650290415"
+                           oninput="updateValue('fluid_input', this.value); calculateRisk();">
+                </div>
+                <div class="value-display" id="fluid_input_value">842.98</div>
+                <div class="clinical-warning" id="fluid_input_warning"></div>
+            </div>
+
+            <div class="input-group">
+                <div class="input-label">
+                    <span class="name">Vasopressor Use</span>
+                    <span class="type-badge">二元</span>
+                </div>
+                <div class="slider-container">
+                    <input type="range" class="slider" id="vasopressor_use"
+                           min="0" max="1"
+                           value="0" step="1"
+                           oninput="updateValue('vasopressor_use', this.value); calculateRisk();">
+                </div>
+                <div class="value-display" id="vasopressor_use_value">否 (0)</div>
+            </div>
+
+            <div class="input-group">
+                <div class="input-label">
+                    <span class="name">Sofa Score</span>
+                    <span class="type-badge">连续</span>
+                </div>
+                <div class="slider-container">
+                    <input type="range" class="slider" id="sofa_score"
+                           min="0.0" max="18.0"
+                           value="5.13" step="0.018"
+                           oninput="updateValue('sofa_score', this.value); calculateRisk();">
+                </div>
+                <div class="value-display" id="sofa_score_value">5.13</div>
+                <div class="clinical-warning" id="sofa_score_warning"></div>
+            </div>
+
+            <div class="input-group">
+                <div class="input-label">
+                    <span class="name">Sapsii Score</span>
+                    <span class="type-badge">连续</span>
+                </div>
+                <div class="slider-container">
+                    <input type="range" class="slider" id="sapsii_score"
+                           min="12.0" max="90.0"
+                           value="38.21" step="0.078"
+                           oninput="updateValue('sapsii_score', this.value); calculateRisk();">
+                </div>
+                <div class="value-display" id="sapsii_score_value">38.21</div>
+                <div class="clinical-warning" id="sapsii_score_warning"></div>
+            </div>
+
+            <div class="input-group">
+                <div class="input-label">
+                    <span class="name">Gcs Score</span>
+                    <span class="type-badge">连续</span>
+                </div>
+                <div class="slider-container">
+                    <input type="range" class="slider" id="gcs_score"
+                           min="3.0" max="15.0"
+                           value="13.36" step="0.012"
+                           oninput="updateValue('gcs_score', this.value); calculateRisk();">
+                </div>
+                <div class="value-display" id="gcs_score_value">13.36</div>
+                <div class="clinical-warning" id="gcs_score_warning"></div>
+            </div>
+
+            <div class="input-group">
+                <div class="input-label">
+                    <span class="name">First Careunit</span>
+                    <span class="type-badge">分类</span>
+                </div>
+                <div class="slider-container">
+                    <input type="range" class="slider" id="first_careunit"
+                           min="1" max="7"
+                           value="1" step="1"
+                           oninput="updateValue('first_careunit', this.value); calculateRisk();">
+                </div>
+                <div class="value-display" id="first_careunit_value">1</div>
+                <div class="clinical-warning" id="first_careunit_warning"></div>
+            </div>
+
+            <div class="input-group">
+                <div class="input-label">
+                    <span class="name">Atrial Fibrillation</span>
+                    <span class="type-badge">二元</span>
+                </div>
+                <div class="slider-container">
+                    <input type="range" class="slider" id="atrial_fibrillation"
+                           min="0" max="1"
+                           value="0" step="1"
+                           oninput="updateValue('atrial_fibrillation', this.value); calculateRisk();">
+                </div>
+                <div class="value-display" id="atrial_fibrillation_value">否 (0)</div>
+            </div>
+
+        </div>
+
+        <div class="result-section">
+            <div class="risk-display">
+                <div class="risk-percentage" id="risk_percentage">--.--%</div>
+                <div class="risk-label">延长ICU住院风险</div>
+            </div>
+
+            <div class="risk-interpretation">
+                <h3>⚕️ 风险评估</h3>
+                <div class="risk-level" id="risk_level">请调整参数</div>
+                <div class="advice">
+                    <h4>💡 临床建议</h4>
+                    <p id="clinical_advice">系统将根据输入参数自动计算风险并提供临床建议。</p>
+                </div>
+            </div>
+        </div>
+
+        <div class="footer">
+            <p>💻 离线版本 | 模型推理完全在浏览器端执行 | 数据隐私安全</p>
+        </div>
+    </div>
+
+    <script>
+        // ========== ONNX Runtime Environment Configuration ==========
+        // 配置ONNX Runtime WASM文件路径（GitHub Pages部署必需）
+        ort.env.wasm.wasmPaths = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.17.0/dist/';
+
+        // ========== ONNX Model Configuration ==========
+        let onnxSession = null;
+        const ONNX_MODEL_PATH = 'best_model_catboost.onnx';  // CatBoost ONNX model file
+
+        // 特征信息（包含StandardScaler参数）
+        const featureInfo = {
+    "congestive_heart_failure": {
+        "type": "binary",
+        "min": 0.0,
+        "max": 1.0,
+        "mean": 0.2576915135246748,
+        "std": 0.43740839393136977,
+        "scaler_mean": 0.2576915135246748,
+        "scaler_std": 0.4373632327734433
+    },
+    "fluid_input": {
+        "type": "continuous",
+        "min": 3.349709585000028,
+        "max": 5000.0,
+        "mean": 842.9828754370543,
+        "std": 1313.0243540161005,
+        "scaler_mean": 842.9828754370543,
+        "scaler_std": 1312.8887880300888
+    },
+    "vasopressor_use": {
+        "type": "binary",
+        "min": 0.0,
+        "max": 1.0,
+        "mean": 0.23394590130084658,
+        "std": 0.42338189522959946,
+        "scaler_mean": 0.23394590130084658,
+        "scaler_std": 0.4233381822672993
+    },
+    "sofa_score": {
+        "type": "continuous",
+        "min": 0.0,
+        "max": 18.0,
+        "mean": 5.128019822424117,
+        "std": 2.7262029471984883,
+        "scaler_mean": 5.128019822424117,
+        "scaler_std": 2.7259214745894886
+    },
+    "sapsii_score": {
+        "type": "continuous",
+        "min": 12.0,
+        "max": 90.0,
+        "mean": 38.2075160024778,
+        "std": 11.673554759115428,
+        "scaler_mean": 38.2075160024778,
+        "scaler_std": 11.672349498179985
+    },
+    "gcs_score": {
+        "type": "continuous",
+        "min": 3.0,
+        "max": 15.0,
+        "mean": 13.355977699772868,
+        "std": 3.6236149612450346,
+        "scaler_mean": 13.355977699772868,
+        "scaler_std": 3.623240833428102
+    },
+    "first_careunit": {
+        "type": "categorical",
+        "min": 1.0,
+        "max": 7.0,
+        "mean": 1.03654759446624,
+        "std": 0.27588282528600655,
+        "scaler_mean": 1.03654759446624,
+        "scaler_std": 0.2758543411782144
+    },
+    "atrial_fibrillation": {
+        "type": "binary",
+        "min": 0.0,
+        "max": 1.0,
+        "mean": 0.41833574230848647,
+        "std": 0.49333680507230776,
+        "scaler_mean": 0.41833574230848647,
+        "scaler_std": 0.4932858694668783
+    }
+};
+
+        // 特征顺序（用于构建输入向量）
+        const featureOrder = [
+    "congestive_heart_failure",
+    "fluid_input",
+    "vasopressor_use",
+    "sofa_score",
+    "sapsii_score",
+    "gcs_score",
+    "first_careunit",
+    "atrial_fibrillation"
+];
+
+        // ========== B+方案：临床警告阈值 ==========
+        const warningThresholds = {
+    "fluid_input": {
+        "warning": 4000.0,
+        "danger": 5000.0
+    }
+};
+
+        // ========== Load ONNX Model ==========
+        async function loadOnnxModel() {
+            try {
+                console.log('Loading ONNX model...');
+                console.log('ONNX Runtime WASM路径:', ort.env.wasm.wasmPaths);
+
+                // 配置ONNX Runtime选项以提高兼容性
+                onnxSession = await ort.InferenceSession.create(ONNX_MODEL_PATH, {
+                    executionProviders: ['wasm']  // 使用WebAssembly后端
+                });
+                console.log('✓ ONNX model loaded successfully');
+
+                // 模型加载成功后计算初始风险
+                calculateRisk();
+            } catch (error) {
+                console.error('Failed to load ONNX model:', error);
+                document.getElementById('risk_percentage').textContent = '模型加载失败';
+                alert('无法加载ONNX模型文件。请确保' + ONNX_MODEL_PATH + '文件在同一目录下。\n\n错误详情: ' + error.message);
+            }
+        }
+
+        // 更新显示值和警告
+        function updateValue(feature, value) {
+            const info = featureInfo[feature];
+            const valueDisplay = document.getElementById(feature + '_value');
+
+            if (info.type === 'binary') {
+                valueDisplay.textContent = value == '0' ? '否 (0)' : '是 (1)';
+            } else if (info.type === 'categorical') {
+                valueDisplay.textContent = parseFloat(value).toFixed(0);
+            } else {
+                valueDisplay.textContent = parseFloat(value).toFixed(2);
+            }
+
+            // ========== B+方案：显示临床警告 ==========
+            const warningElement = document.getElementById(feature + '_warning');
+            if (warningElement && warningThresholds[feature]) {
+                const numValue = parseFloat(value);
+                const thresholds = warningThresholds[feature];
+
+                // 清除之前的警告类
+                warningElement.className = 'clinical-warning';
+
+                if (numValue >= thresholds.danger) {
+                    // 危险级别（红色）
+                    warningElement.className = 'clinical-warning danger';
+                    warningElement.innerHTML = '⚠️ <strong>极高值</strong>：请核实数据准确性';
+                } else if (numValue >= thresholds.warning) {
+                    // 警告级别（黄色）
+                    warningElement.className = 'clinical-warning warning';
+                    warningElement.innerHTML = '⚡ <strong>高值</strong>：需密切监测';
+                } else {
+                    // 正常范围，隐藏警告
+                    warningElement.style.display = 'none';
+                }
+            }
+        }
+
+        // ✅ 修正：使用ONNX离线推理（StandardScaler + ONNX模型）
+        async function calculateRisk() {
+            // 检查ONNX模型是否已加载
+            if (!onnxSession) {
+                console.log('ONNX模型尚未加载，请稍候...');
+                return;
+            }
+
+            try {
+                // 1. 收集所有特征值并使用StandardScaler归一化
+                let features = [];
+
+                for (const feature of featureOrder) {
+                    const info = featureInfo[feature];
+                    const element = document.getElementById(feature);
+
+                    if (!element) {
+                        console.error('元素未找到:', feature);
+                        continue;
+                    }
+
+                    const value = parseFloat(element.value);
+
+                    // ✅ 修正：所有特征（包括二元特征）都需要标准化
+                    // 原因：训练时StandardScaler对所有特征进行了归一化
+                    const standardizedValue = (value - info.scaler_mean) / info.scaler_std;
+
+                    features.push(standardizedValue);
+                }
+
+                // 2. 使用ONNX Runtime进行离线推理
+                const inputTensor = new ort.Tensor('float32', new Float32Array(features), [1, features.length]);
+                const feeds = { features: inputTensor };  // ✓ 修复：正确的输入名称
+
+                const results = await onnxSession.run(feeds);
+
+                // 3. 提取预测概率
+                // CatBoost ONNX输出: 
+                // - probability_tensor: shape [1, 2]，[短住院概率, 长住院概率]
+                // - label: shape [1]，预测的类别
+                const probTensor = results.probability_tensor;  // ✓ 修复：正确的输出名称
+                const probData = probTensor.data;
+                const probability = probData[1];  // 长期住院的概率
+
+                // 4. 更新风险概率显示
+                const riskPercentage = (probability * 100).toFixed(1);
+                document.getElementById('risk_percentage').textContent = riskPercentage + '%';
+
+                // 5. 更新风险等级和临床建议
+                const riskLevelElement = document.getElementById('risk_level');
+                const clinicalAdviceElement = document.getElementById('clinical_advice');
+
+                if (probability < 0.30) {
+                    riskLevelElement.textContent = '低风险 (< 30%)';
+                    riskLevelElement.className = 'risk-level risk-low';
+                    clinicalAdviceElement.textContent = '患者延长ICU住院风险较低。按常规CABG术后护理流程管理，密切监测术后恢复指标。';
+                } else if (probability < 0.70) {
+                    riskLevelElement.textContent = '中等风险 (30% - 70%)';
+                    riskLevelElement.className = 'risk-level risk-medium';
+                    clinicalAdviceElement.textContent = '患者存在中等延长ICU住院风险。建议加强术后监护，关注并发症早期征象，考虑预防性干预措施。';
+                } else {
+                    riskLevelElement.textContent = '高风险 (>70%)';
+                    riskLevelElement.className = 'risk-level risk-high';
+                    clinicalAdviceElement.textContent = '患者延长ICU住院风险较高。建议制定详细术后管理计划，配置充足医疗资源，与家属充分沟通，密切关注多器官功能。';
+                }
+
+            } catch (error) {
+                console.error('ONNX推理失败:', error);
+                document.getElementById('risk_percentage').textContent = '推理失败';
+                alert('模型推理过程出错。\n\n错误详情: ' + error.message);
+            }
+        }
+
+        // 页面加载时加载ONNX模型
+        window.onload = function() {
+            loadOnnxModel();
+        };
+    </script>
+</body>
+</html>
